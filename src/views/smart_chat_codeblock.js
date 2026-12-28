@@ -792,23 +792,37 @@ export class SmartChatCodeblock {
   _bind_build_context_click(btn) {
     if (!(btn instanceof HTMLButtonElement)) return;
 
-    btn.onclick = () => {
-      const url = this.current_url || this.initial_link || '';
-      const context_key = this._resolve_context_key(url);
-      const env = this.plugin.env;
-      if (!env) return console.warn('No plugin.env available for context selector');
-
-      const ctx = env.smart_contexts.get(context_key) || env.smart_contexts.new_context({ key: context_key });
-      const temp_ctx = env.smart_contexts.get('temp-chat-context');
-
-      if (temp_ctx) {
-        const items_to_add = Object.keys(temp_ctx.data.context_items);
-        ctx.add_items(items_to_add);
-        temp_ctx.delete();
-        temp_ctx.collection.process_save_queue();
+    btn.onclick = async () => {
+      if (!this.env?.config?.modals?.context_selector?.class) {
+        return this._set_status_text('Enable Smart Context to build context.');
       }
 
-      ctx.emit_event('context_selector:open');
+      const url = this.current_url || this.initial_link || '';
+      const context_key = this._resolve_context_key(url);
+      const label = btn.textContent;
+      btn.disabled = true;
+      if (this.env.state !== 'loaded') btn.textContent = 'Loading Smart Environment...';
+      try {
+        const env = await this.plugin.ensure_loaded();
+        if (!env || !btn.isConnected) return;
+
+        const ctx = env.smart_contexts.get(context_key) || env.smart_contexts.new_context({ key: context_key });
+        const temp_ctx = env.smart_contexts.get('temp-chat-context');
+        if (temp_ctx && temp_ctx !== ctx) {
+          const items_to_add = Object.keys(temp_ctx.data.context_items);
+          ctx.add_items(items_to_add);
+          temp_ctx.delete();
+          temp_ctx.collection.process_save_queue();
+        }
+
+        ctx.emit_event('context_selector:open');
+      } catch (error) {
+        console.error('Failed to open Smart Context:', error);
+        this._set_status_text('Unable to open Smart Context.');
+      } finally {
+        btn.textContent = label;
+        btn.disabled = false;
+      }
     };
   }
 

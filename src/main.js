@@ -32,9 +32,6 @@ const DEFAULT_SETTINGS = {
 export default class SmartChatgptPlugin extends SmartPlugin {
   ReleaseNotesView = ReleaseNotesView;
   ChatSettingsTab = SmartChatgptSettingTab;
-  get env () {
-    return window?.smart_env;
-  }
   /** @type {SmartChatgptPluginSettings} */
   settings = DEFAULT_SETTINGS;
 
@@ -43,16 +40,23 @@ export default class SmartChatgptPlugin extends SmartPlugin {
   }
 
   async onload() {
-    this.app.workspace.onLayoutReady(this.initialize.bind(this)); // initialize when layout is ready
-    this.register_all();
     this.SmartEnv.create(this, this.smart_env_config);
-    await this.loadSettings();
+    if (!this.is_registered) return;
 
-    this.addSettingTab(new this.ChatSettingsTab(this.app, this));
+    const settings_ready = this.loadSettings();
+    this.register_commands();
+    this.register_item_views();
     this.register_chatgpt_view();
+    this.register_dynamic_codeblocks(settings_ready);
+    this.initialize_on_layout_ready();
+
+    await settings_ready;
+    if (!this.is_registered) return;
+    this.addSettingTab(new this.ChatSettingsTab(this.app, this));
   }
   async initialize() {
     await this.SmartEnv.wait_for({ loaded: true });
+    if (!this.is_registered) return;
     await this.check_for_updates();
   }
 
@@ -65,12 +69,6 @@ export default class SmartChatgptPlugin extends SmartPlugin {
 
   get_session_partition() {
     return this.app.getWebviewPartition();
-  }
-
-  register_all() {
-    this.register_commands();
-    this.register_item_views();
-    this.register_dynamic_codeblocks();
   }
 
   get item_views() {
@@ -142,7 +140,7 @@ export default class SmartChatgptPlugin extends SmartPlugin {
     return false;
   }
 
-  register_dynamic_codeblocks() {
+  register_dynamic_codeblocks(settings_ready) {
     /** @type {Record<string, any>} */
     const mapping = {
       'smart-chatgpt':    SmartChatgptCodeblock,
@@ -168,6 +166,9 @@ export default class SmartChatgptPlugin extends SmartPlugin {
         return;
       }
 
+      // Restored webviews need local preferences, including the Open WebUI URL.
+      await settings_ready;
+      if (!this.is_registered) return;
       const cb = new Cls({
         plugin: this,
         file,
